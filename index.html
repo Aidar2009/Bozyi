@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Кыргызская юрта (боз үй) в 3D</title>
+<style>
+:root{--sky:#efe7d6;--ground:#d8c9a6;--panel:#fffaf0;--text:#2b2118;--muted:#6f6254;--chip:#f1e6cf;--accent:#b2392f;--line:#e2d4b8;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--sky:#1c2027;--ground:#2c3037;--panel:#262a31;--text:#f1ebe0;--muted:#a79f92;--chip:#363b44;--accent:#e2665b;--line:#3a3f48}}
+:root[data-theme="dark"]{--sky:#1c2027;--ground:#2c3037;--panel:#262a31;--text:#f1ebe0;--muted:#a79f92;--chip:#363b44;--accent:#e2665b;--line:#3a3f48}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0;background:var(--sky);color:var(--text);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+body{display:flex;flex-direction:column}
+#view{position:relative;flex:1;min-height:0}
+canvas{display:block;width:100%;height:100%;touch-action:none}
+h1{position:absolute;left:14px;top:10px;margin:0;font-size:17px;pointer-events:none}
+h1 small{display:block;font-weight:400;font-size:12px;color:var(--muted)}
+#panel{background:var(--panel);border-top:1px solid var(--line);padding:10px 12px 12px;border-radius:16px 16px 0 0}
+#chips{display:flex;gap:6px;overflow-x:auto;padding-bottom:8px}
+.chip{flex:none;border:1px solid var(--line);background:var(--chip);color:var(--text);border-radius:999px;padding:7px 12px;font-size:13px;cursor:pointer}
+.chip.on{background:var(--accent);border-color:var(--accent);color:#fff}
+#card{min-height:84px}
+#card b{font-size:15px}
+#card p{margin:4px 0 0;font-size:13.5px;line-height:1.4;color:var(--muted)}
+.row{display:flex;align-items:center;gap:8px;margin-top:8px;font-size:13px}
+.row input{flex:1;accent-color:var(--accent)}
+.btn{border:1px solid var(--line);background:var(--chip);color:var(--text);border-radius:8px;padding:6px 10px;font-size:12.5px;cursor:pointer}
+</style>
+</head>
+<body>
+<div id="view"><h1>Боз үй · юрта<small>Вращайте, щипком — масштаб</small></h1></div>
+<div id="panel">
+  <div id="chips"></div>
+  <div id="card"></div>
+  <div class="row"><span>Разобрать</span><input id="exp" type="range" min="0" max="100" value="0"><button class="btn" id="hide">Скрыть</button><button class="btn" id="all">Всё</button></div>
+</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const PARTS=[
+ {id:'floor',n:'Шырдак',ru:'ковёр-пол',d:'Цветной войлочный ковёр с орнаментом. Им устилают пол юрты, на нём сидят и спят.'},
+ {id:'kerege',n:'Кереге',ru:'решётчатые стены',d:'Складные стены из ивовых жердей, скреплённых кожаными ремешками. Из нескольких секций собирают круг и раздвигают, меняя высоту.'},
+ {id:'bakan',n:'Бакан',ru:'опорные стойки',d:'Столбы под түндүком. Они держат купол, когда юрта большая или нужна дополнительная прочность.'},
+ {id:'uuk',n:'Уук',ru:'жерди купола',d:'Изогнутые жерди крыши. Нижним концом привязаны к кереге, верхним вставлены в отверстия түндүка.'},
+ {id:'tunduk',n:'Түндүк',ru:'венец купола',d:'Деревянный круг с крестовиной на вершине: окно, дымоход и главная часть юрты. Его силуэт изображён на флаге Кыргызстана.'},
+ {id:'door',n:'Эшик',ru:'дверь с рамой',d:'Невысокая деревянная дверь в раме. Входящий невольно наклоняет голову, это считается знаком уважения к дому.'},
+ {id:'tuurduk',n:'Туурдук',ru:'войлок стен',d:'Войлочные полотнища, которыми обкладывают кереге снаружи: защита от ветра и холода.'},
+ {id:'kiyiz',n:'Кийиз',ru:'войлок крыши',d:'Большие куски валяного войлока из овечьей шерсти накрывают купол. Летом их приподнимают для прохлады.'},
+ {id:'boo',n:'Боо',ru:'ленты-ремни',d:'Широкие тканые ленты и ремни стягивают юрту поверх войлока, чтобы ветер не сорвал покрытие.'}
+];
+const P={};PARTS.forEach(p=>{p.g=new THREE.Group();p.mats=[];P[p.id]=p});
+const mat=(id,c)=>{const m=new THREE.MeshStandardMaterial({color:c,roughness:.85,side:THREE.DoubleSide,transparent:true});P[id].mats.push(m);return m};
+const add=(id,m)=>{P[id].g.add(m);return m};
+const V=(x,y,z)=>new THREE.Vector3(x,y,z);
+function rod(a,b,r,m){const d=b.clone().sub(a);const o=new THREE.Mesh(new THREE.CylinderGeometry(r,r,d.length(),5),m);o.position.copy(a).add(b).multiplyScalar(.5);o.quaternion.setFromUnitVectors(V(0,1,0),d.normalize());return o}
+const D=Math.PI/180,H=1.5;
+
+// Шырдак
+{const c=document.createElement('canvas');c.width=c.height=256;const x=c.getContext('2d');x.fillStyle='#8f2d2a';x.fillRect(0,0,256,256);
+[[120,'#e8d9b5'],[100,'#2f4d6e'],[80,'#e8d9b5'],[55,'#c4883a'],[30,'#2f4d6e'],[12,'#e8d9b5']].forEach(([r,col])=>{x.fillStyle=col;x.beginPath();x.arc(128,128,r,0,7);x.fill()});
+x.fillStyle='#8f2d2a';for(let i=0;i<8;i++){x.save();x.translate(128,128);x.rotate(i*Math.PI/4);x.beginPath();x.ellipse(0,67,8,17,0,0,7);x.fill();x.restore()}
+const t=new THREE.CanvasTexture(c);const m=mat('floor',0xffffff);m.map=t;
+const f=new THREE.Mesh(new THREE.CircleGeometry(2.95,64),m);f.rotation.x=-Math.PI/2;f.position.y=.01;add('floor',f)}
+
+// Кереге: 6 секций, проём двери по +z
+{const m=mat('kerege',0xb98b5a),g=new THREE.BoxGeometry(.05,H/Math.cos(30*D),.03),W=2*3*Math.sin(27*D);
+for(let i=0;i<6;i++){const th=(45+i*54)*D,s=new THREE.Group();const rc=3*Math.cos(27*D);
+s.position.set(rc*Math.sin(th),0,rc*Math.cos(th));s.rotation.y=th;
+[-1,1].forEach(k=>{for(let x=-W/2+.43;x<=W/2-.43+1e-6;x+=.3){const b=new THREE.Mesh(g,m);b.position.set(x,H/2,k*.02);b.rotation.z=k*30*D;s.add(b)}});
+[-1,1].forEach(k=>{const e=new THREE.Mesh(new THREE.BoxGeometry(.06,H,.07),m);e.position.set(k*W/2,H/2,0);s.add(e)});
+add('kerege',s)}}
+
+// Бакан
+{const m=mat('bakan',0x7a4e2c);[-.85,.85].forEach(x=>{const c=new THREE.Mesh(new THREE.CylinderGeometry(.06,.07,3.2,10),m);c.position.set(x,1.6,0);add('bakan',c)})}
+
+// Уук
+{const m=mat('uuk',0xc9a26c);for(let i=0;i<48;i++){const a=i*7.5*D,s=Math.sin(a),c=Math.cos(a);add('uuk',rod(V(3*s,H,3*c),V(.85*s,3.2,.85*c),.03,m))}}
+
+// Түндүк
+{const m=mat('tunduk',0x8a5a33);const r=new THREE.Mesh(new THREE.TorusGeometry(.85,.06,8,48),m);r.rotation.x=Math.PI/2;r.position.y=3.2;add('tunduk',r);
+[0,Math.PI/2].forEach(a=>{const t=new THREE.Mesh(new THREE.TorusGeometry(.85,.05,8,32,Math.PI),m);t.scale.y=.4;t.rotation.y=a;t.position.y=3.2;add('tunduk',t)})}
+
+// Эшик
+{const m=mat('door',0xa67c52),z=2.86;
+[-.85,.85].forEach(x=>{const p=new THREE.Mesh(new THREE.BoxGeometry(.1,1.45,.12),m);p.position.set(x,.725,z);add('door',p)});
+const l=new THREE.Mesh(new THREE.BoxGeometry(1.8,.1,.12),m);l.position.set(0,1.42,z);add('door',l);
+const pv=new THREE.Group();pv.position.set(-.75,0,z+.02);pv.rotation.y=-1.2;
+const pn=new THREE.Mesh(new THREE.BoxGeometry(1.5,1.3,.05),mat('door',0xc09a6b));pn.position.set(.75,.68,0);pv.add(pn);add('door',pv)}
+
+// Войлок и ленты
+{const ts=18*D,tl=324*D;
+const w=new THREE.Mesh(new THREE.CylinderGeometry(3.06,3.06,H,64,1,true,ts,tl),mat('tuurduk',0xebe4d2));w.position.y=H/2;add('tuurduk',w);
+const r=new THREE.Mesh(new THREE.CylinderGeometry(.95,3.1,1.72,64,1,true),mat('kiyiz',0xf3efe4));r.position.y=2.34;add('kiyiz',r);
+const bm=mat('boo',0xb2392f);[.5,1.05].forEach(y=>{const b=new THREE.Mesh(new THREE.CylinderGeometry(3.08,3.08,.12,64,1,true,ts,tl),bm);b.position.y=y;add('boo',b)})}
+
+// Сцена
+const view=document.getElementById('view');
+const renderer=new THREE.WebGLRenderer({antialias:true});renderer.setPixelRatio(Math.min(devicePixelRatio,2));view.appendChild(renderer.domElement);
+const scene=new THREE.Scene(),cam=new THREE.PerspectiveCamera(42,1,.1,100);
+scene.add(new THREE.HemisphereLight(0xffffff,0x8a7a60,.85));
+const sun=new THREE.DirectionalLight(0xffffff,.9);sun.position.set(6,10,7);scene.add(sun);
+const ground=new THREE.Mesh(new THREE.CircleGeometry(14,64),new THREE.MeshStandardMaterial({roughness:1}));ground.rotation.x=-Math.PI/2;ground.position.y=-.01;scene.add(ground);
+PARTS.forEach(p=>scene.add(p.g));
+function theme(){const cs=getComputedStyle(document.documentElement);scene.background=new THREE.Color(cs.getPropertyValue('--sky').trim());ground.material.color.set(cs.getPropertyValue('--ground').trim())}
+theme();matchMedia('(prefers-color-scheme: dark)').addEventListener('change',theme);
+function size(){const w=view.clientWidth,h=view.clientHeight;renderer.setSize(w,h);cam.aspect=w/h;cam.updateProjectionMatrix()}
+new ResizeObserver(size).observe(view);size();
+
+// Камера
+let az=.6,pol=.35,rad=11,auto=true;const tgt=V(0,1.7,0);
+function place(){cam.position.set(tgt.x+rad*Math.sin(az)*Math.cos(pol),tgt.y+rad*Math.sin(pol),tgt.z+rad*Math.cos(az)*Math.cos(pol));cam.lookAt(tgt)}
+const cv=renderer.domElement,pts=new Map();let mv=0,pd=0;
+const dist=()=>{const a=[...pts.values()];return Math.hypot(a[0].x-a[1].x,a[0].y-a[1].y)};
+cv.addEventListener('pointerdown',e=>{cv.setPointerCapture(e.pointerId);pts.set(e.pointerId,{x:e.clientX,y:e.clientY});auto=false;if(pts.size==1)mv=0;if(pts.size==2)pd=dist()});
+cv.addEventListener('pointermove',e=>{const o=pts.get(e.pointerId);if(!o)return;const dx=e.clientX-o.x,dy=e.clientY-o.y;o.x=e.clientX;o.y=e.clientY;
+if(pts.size==1){az-=dx*.008;pol=Math.max(.05,Math.min(1.45,pol+dy*.006));mv+=Math.abs(dx)+Math.abs(dy)}
+else if(pts.size==2){const d=dist();rad=Math.max(4,Math.min(20,rad*pd/d));pd=d;mv+=9}});
+cv.addEventListener('pointerup',e=>{if(pts.size==1&&mv<6)pick(e);pts.delete(e.pointerId)});
+cv.addEventListener('pointercancel',e=>pts.delete(e.pointerId));
+cv.addEventListener('wheel',e=>{e.preventDefault();rad=Math.max(4,Math.min(20,rad*(1+e.deltaY*.001)));auto=false},{passive:false});
+
+// Выбор детали
+let sel=null;const ray=new THREE.Raycaster();
+function pick(e){const r=cv.getBoundingClientRect();ray.setFromCamera({x:(e.clientX-r.left)/r.width*2-1,y:-(e.clientY-r.top)/r.height*2+1},cam);
+const roots=sel?[P[sel].g]:PARTS.filter(p=>p.g.visible).map(p=>p.g);const h=ray.intersectObjects(roots,true)[0];
+if(!h){select(null);return}let o=h.object;while(o.parent&&o.parent!==scene)o=o.parent;select(PARTS.find(p=>p.g===o).id)}
+function select(id){sel=id;if(id)P[id].g.visible=true;
+PARTS.forEach(p=>p.mats.forEach(m=>{const on=!id||p.id===id;m.opacity=on?1:.15;m.depthWrite=on;m.emissive=new THREE.Color(id&&on?0x5a3a00:0x000000)}));ui()}
+
+// Интерфейс
+const chips=document.getElementById('chips'),card=document.getElementById('card'),hide=document.getElementById('hide');
+PARTS.forEach(p=>{const b=document.createElement('button');b.className='chip';b.textContent=p.n;b.onclick=()=>select(sel===p.id?null:p.id);p.chip=b;chips.appendChild(b)});
+function ui(){PARTS.forEach(p=>p.chip.classList.toggle('on',p.id===sel));
+if(sel){const p=P[sel];card.innerHTML='<b>'+p.n+' — '+p.ru+'</b><p>'+p.d+'</p>';hide.style.display='';hide.textContent=p.g.visible?'Скрыть':'Показать'}
+else{card.innerHTML='<b>Из чего состоит юрта</b><p>Коснитесь детали на модели или выберите её в списке. Ползунок разбирает юрту на части, а кнопка «Скрыть» убирает выбранную деталь.</p>';hide.style.display='none'}}
+hide.onclick=()=>{if(sel){P[sel].g.visible=!P[sel].g.visible;ui()}};
+document.getElementById('all').onclick=()=>{PARTS.forEach(p=>p.g.visible=true);select(null)};
+const exp=document.getElementById('exp');let e=0;select(null);
+
+function loop(){requestAnimationFrame(loop);
+e+=(exp.value/100-e)*.12;
+P.floor.g.position.y=-.6*e;P.uuk.g.position.y=1.1*e;P.kiyiz.g.position.y=1.9*e;P.tunduk.g.position.y=2.8*e;P.door.g.position.z=1.6*e;
+[P.tuurduk,P.boo].forEach(p=>p.g.scale.set(1+.6*e,1,1+.6*e));
+if(auto)az+=.003;place();renderer.render(scene,cam)}
+loop();
+</script>
+</body>
+</html>
